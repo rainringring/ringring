@@ -1,0 +1,719 @@
+openapi: 3.0.3
+info:
+  title: ringring API
+  version: '0.3.0'
+security:
+  - bearerAuth: []
+  - browserSession: []
+paths:
+  /live:
+    get:
+      summary: Check the HTTP process
+      security: []
+      responses:
+        '200': { $ref: '#/components/responses/Health' }
+  /health:
+    get:
+      summary: Check readiness and MySQL connectivity
+      security: []
+      responses:
+        '200': { $ref: '#/components/responses/Health' }
+        '503': { $ref: '#/components/responses/Error' }
+  /api/auth/register:
+    post:
+      summary: Register a user
+      description: New passwords must contain 8 to 25 characters. Display names may be shared by multiple users.
+      security: []
+      requestBody: { $ref: '#/components/requestBodies/Registration' }
+      responses:
+        '201': { $ref: '#/components/responses/User' }
+        '400': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
+        '415': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/auth/login:
+    post:
+      summary: Create a bearer session
+      security: []
+      requestBody: { $ref: '#/components/requestBodies/Credentials' }
+      responses:
+        '200':
+          description: The new session token
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Session' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '413': { $ref: '#/components/responses/Error' }
+        '415': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/auth/me:
+    get:
+      summary: Read the current user profile
+      responses:
+        '200': { $ref: '#/components/responses/User' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/auth/browser/login:
+    post:
+      summary: Sign in a browser with a same-origin session cookie
+      description: The browser must send a matching Origin. HTTPS uses a Secure HttpOnly cookie.
+      security: []
+      requestBody: { $ref: '#/components/requestBodies/Credentials' }
+      responses:
+        '204':
+          description: The session cookie is set.
+          headers:
+            Set-Cookie:
+              schema: { type: string }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/auth/logout:
+    post:
+      summary: Revoke the current session
+      responses:
+        '204': { description: Session revoked }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/chat/events:
+    get:
+      summary: Subscribe to authenticated conversation changes
+      description: >
+        Server-Sent Events send ready and resync notifications, change events with a kind/id
+        payload, recall events with a kind/id payload, group events for membership or settings changes, and overview events
+        for read-position changes in the current account.
+        Reconnect with the current session cookie or Bearer credential and refresh history.
+      responses:
+        '200':
+          description: Event stream
+          content:
+            text/event-stream:
+              schema: { type: string }
+        default: { $ref: '#/components/responses/Error' }
+  /api/chat/conversations:
+    get:
+      summary: List accessible conversation summaries ordered by latest message
+      responses:
+        '200':
+          description: Public room, private conversations, and joined groups
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/ConversationSummary' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/chat/threads/{kind}/{id}/read:
+    parameters:
+      - $ref: '#/components/parameters/ThreadKind'
+      - $ref: '#/components/parameters/ThreadId'
+    put:
+      summary: Advance the current account's read position in a conversation
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [message_id]
+              properties:
+                message_id: { $ref: '#/components/schemas/Id' }
+      responses:
+        '204': { description: Read position saved }
+        '404': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/chat/threads/{kind}/{id}/search:
+    parameters:
+      - $ref: '#/components/parameters/ThreadKind'
+      - $ref: '#/components/parameters/ThreadId'
+    get:
+      summary: Search the full accessible history of a conversation
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 80 }
+        - $ref: '#/components/parameters/ChatBefore'
+      responses:
+        '200': { $ref: '#/components/responses/MessagePage' }
+        '404': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/chat/threads/{kind}/{id}/at/{message_id}:
+    parameters:
+      - $ref: '#/components/parameters/ThreadKind'
+      - $ref: '#/components/parameters/ThreadId'
+      - name: message_id
+        in: path
+        required: true
+        schema: { $ref: '#/components/schemas/Id' }
+    get:
+      summary: Read a page ending at the specified message in the conversation
+      responses:
+        '200': { $ref: '#/components/responses/MessagePage' }
+        '404': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/chat/threads/{kind}/{id}/recalls:
+    parameters:
+      - $ref: '#/components/parameters/ThreadKind'
+      - $ref: '#/components/parameters/ThreadId'
+    get:
+      summary: Read the latest recall cursor or retrieve subsequent recalls
+      parameters:
+        - name: after
+          in: query
+          description: Exclusive recall cursor. Omit to initialize without loading past records.
+          schema: { type: integer, minimum: 0 }
+      responses:
+        '200':
+          description: Recall cursor and up to 50 subsequent records
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [cursor, recalls, has_more]
+                properties:
+                  cursor: { type: integer, minimum: 0 }
+                  recalls:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, message_id, recalled_at]
+                      properties:
+                        id: { $ref: '#/components/schemas/Id' }
+                        message_id: { $ref: '#/components/schemas/Id' }
+                        recalled_at: { type: string, format: date-time }
+                  has_more: { type: boolean }
+        default: { $ref: '#/components/responses/Error' }
+  /api/chat/threads/{kind}/{id}/messages/{message_id}/recall:
+    parameters:
+      - $ref: '#/components/parameters/ThreadKind'
+      - $ref: '#/components/parameters/ThreadId'
+      - name: message_id
+        in: path
+        required: true
+        schema: { $ref: '#/components/schemas/Id' }
+    post:
+      summary: Recall a message as its sender
+      responses:
+        '204': { description: The message was recalled }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/chat/room:
+    get:
+      summary: Read the shared room history
+      parameters:
+        - $ref: '#/components/parameters/ChatBefore'
+        - $ref: '#/components/parameters/ChatAfter'
+      responses:
+        '200': { $ref: '#/components/responses/MessagePage' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      summary: Send a message to the shared room
+      requestBody: { $ref: '#/components/requestBodies/NewMessage' }
+      responses:
+        '200': { $ref: '#/components/responses/ReplayedMessage' }
+        '201': { $ref: '#/components/responses/ChatMessage' }
+        '409': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/chat/direct:
+    get:
+      summary: List recent private conversation partners
+      responses:
+        '200':
+          description: Up to 50 partners ordered by latest message ID
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [id, username, display_name, last_message_id]
+                  properties:
+                    id: { $ref: '#/components/schemas/Id' }
+                    username: { type: string }
+                    display_name: { type: string }
+                    last_message_id: { $ref: '#/components/schemas/Id' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/chat/direct/{username}:
+    parameters:
+      - name: username
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      summary: Read messages between the current user and the named user
+      parameters:
+        - $ref: '#/components/parameters/ChatBefore'
+        - $ref: '#/components/parameters/ChatAfter'
+      responses:
+        '200': { $ref: '#/components/responses/MessagePage' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      summary: Send a private message to the named user
+      requestBody: { $ref: '#/components/requestBodies/NewMessage' }
+      responses:
+        '200': { $ref: '#/components/responses/ReplayedMessage' }
+        '201': { $ref: '#/components/responses/ChatMessage' }
+        '409': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/chat/direct/id/{user_id}:
+    parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema: { $ref: '#/components/schemas/Id' }
+    get:
+      summary: Read messages between the current user and the user with this ID
+      parameters:
+        - $ref: '#/components/parameters/ChatBefore'
+        - $ref: '#/components/parameters/ChatAfter'
+      responses:
+        '200': { $ref: '#/components/responses/MessagePage' }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      summary: Send a private message to the user with this ID
+      requestBody: { $ref: '#/components/requestBodies/NewMessage' }
+      responses:
+        '200': { $ref: '#/components/responses/ReplayedMessage' }
+        '201': { $ref: '#/components/responses/ChatMessage' }
+        '409': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/chat/search:
+    get:
+      summary: Search users and joined groups
+      parameters:
+        - name: q
+          in: query
+          description: A name fragment or an ID. Prefix the ID with a hash for an exact match.
+          schema: { type: string, maxLength: 80 }
+      responses:
+        '200':
+          description: Up to 25 users and up to 25 joined groups
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [users, groups]
+                properties:
+                  users:
+                    type: array
+                    items: { $ref: '#/components/schemas/User' }
+                  groups:
+                    type: array
+                    items: { $ref: '#/components/schemas/ChatGroup' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/chat/groups:
+    get:
+      summary: List the groups joined by the current user
+      responses:
+        '200':
+          description: Joined groups
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/ChatGroup' }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      summary: Create a group and join it as the owner
+      requestBody: { $ref: '#/components/requestBodies/GroupName' }
+      responses:
+        '201':
+          description: Created group
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChatGroup' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/chat/groups/{id}:
+    parameters:
+      - $ref: '#/components/parameters/ChatGroupId'
+    patch:
+      summary: Rename a group as its owner
+      requestBody: { $ref: '#/components/requestBodies/GroupName' }
+      responses:
+        '200': { $ref: '#/components/responses/UpdatedGroup' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/chat/groups/{id}/owner:
+    parameters:
+      - $ref: '#/components/parameters/ChatGroupId'
+    put:
+      summary: Transfer ownership to an existing member as the current owner
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [user_id]
+              additionalProperties: false
+              properties:
+                user_id: { $ref: '#/components/schemas/Id' }
+      responses:
+        '200': { $ref: '#/components/responses/UpdatedGroup' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/chat/groups/{id}/membership:
+    parameters:
+      - $ref: '#/components/parameters/ChatGroupId'
+    delete:
+      summary: Leave a group as a member
+      responses:
+        '204': { description: The member left the group }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { description: The owner must transfer ownership before leaving }
+        default: { $ref: '#/components/responses/Error' }
+  /api/chat/groups/{id}/members/{user_id}:
+    parameters:
+      - $ref: '#/components/parameters/ChatGroupId'
+      - name: user_id
+        in: path
+        required: true
+        schema: { $ref: '#/components/schemas/Id' }
+    delete:
+      summary: Remove another member as the group owner
+      responses:
+        '204': { description: The member was removed }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { description: The group owner cannot remove their own membership }
+        default: { $ref: '#/components/responses/Error' }
+  /api/chat/groups/{id}/members:
+    parameters:
+      - $ref: '#/components/parameters/ChatGroupId'
+    get:
+      summary: List group members, with the owner first
+      responses:
+        '200':
+          description: Group members and their public identities
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/User' }
+        '404': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      summary: Add a named user directly to the group as its owner
+      requestBody: { $ref: '#/components/requestBodies/UserTarget' }
+      responses:
+        '204': { description: The user belongs to the group }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/chat/groups/{id}/messages:
+    parameters:
+      - $ref: '#/components/parameters/ChatGroupId'
+    get:
+      summary: Read the group history as a member
+      parameters:
+        - $ref: '#/components/parameters/ChatBefore'
+        - $ref: '#/components/parameters/ChatAfter'
+      responses:
+        '200': { $ref: '#/components/responses/MessagePage' }
+        '404': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      summary: Send a message as a member of the group
+      requestBody: { $ref: '#/components/requestBodies/NewMessage' }
+      responses:
+        '200': { $ref: '#/components/responses/ReplayedMessage' }
+        '201': { $ref: '#/components/responses/ChatMessage' }
+        '409': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/chat/friends:
+    get:
+      summary: List friends and pending requests for the current user
+      responses:
+        '200':
+          description: Friends and pending requests
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [id, username, display_name, status]
+                  properties:
+                    id: { $ref: '#/components/schemas/Id' }
+                    username: { type: string }
+                    display_name: { type: string }
+                    status: { type: string, enum: [incoming, outgoing, accepted] }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      summary: Request friendship with a named user
+      requestBody: { $ref: '#/components/requestBodies/UserTarget' }
+      responses:
+        '204': { description: The relationship exists or a request is pending }
+        default: { $ref: '#/components/responses/Error' }
+  /api/chat/friends/{username}/accept:
+    parameters:
+      - $ref: '#/components/parameters/ChatUsernamePath'
+    post:
+      summary: Accept the incoming request from the named user
+      responses:
+        '204': { description: Friendship accepted }
+        '404': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/chat/friends/{username}/decline:
+    parameters:
+      - $ref: '#/components/parameters/ChatUsernamePath'
+    post:
+      summary: Decline the incoming request from the named user
+      responses:
+        '204': { description: Request declined }
+        '404': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+components:
+  parameters:
+    ThreadKind:
+      name: kind
+      in: path
+      required: true
+      schema: { type: string, enum: [room, direct, group] }
+    ThreadId:
+      name: id
+      in: path
+      required: true
+      description: Use 0 for the shared room, the peer user ID for direct, or the group ID for group.
+      schema: { type: integer, minimum: 0 }
+    ChatGroupId:
+      name: id
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Id' }
+    ChatUsernamePath:
+      name: username
+      in: path
+      required: true
+      schema: { type: string }
+    ChatBefore:
+      name: before
+      in: query
+      description: Exclusive message ID for older history
+      schema: { $ref: '#/components/schemas/Id' }
+    ChatAfter:
+      name: after
+      in: query
+      description: Exclusive message ID for catching up in ascending order. Mutually exclusive with before.
+      schema: { $ref: '#/components/schemas/Id' }
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+    browserSession:
+      type: apiKey
+      in: cookie
+      name: __Host-rust-chat
+      description: HTTPS browser session. Cookie-authenticated writes also require a matching Origin.
+  schemas:
+    ChatGroup:
+      type: object
+      required: [id, name, owner_id]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        name: { type: string }
+        owner_id: { $ref: '#/components/schemas/Id' }
+    ChatMessage:
+      type: object
+      required: [id, sender_id, sender, sender_display_name, text, created_at]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        sender_id: { $ref: '#/components/schemas/Id' }
+        sender: { type: string }
+        sender_display_name: { type: string }
+        text: { type: string }
+        created_at: { type: string, format: date-time }
+        recalled_at: { type: string, format: date-time, description: Recalled messages have empty text. }
+        reply_to_id: { $ref: '#/components/schemas/Id' }
+        reply_text: { type: string, maxLength: 160 }
+        reply_recalled_at: { type: string, format: date-time }
+        reply_sender_display_name: { type: string }
+        client_message_id:
+          type: string
+          pattern: '^[a-f0-9]{32}$'
+          description: Present only for the message sender if a retry ID was supplied.
+    ConversationSummary:
+      type: object
+      required: [kind, id, name, username, owner_id, last_message_id, preview, last_message_recalled, sent_at, unread]
+      properties:
+        kind: { type: string, enum: [room, direct, group] }
+        id: { type: integer, minimum: 0 }
+        name: { type: string }
+        username: { type: string, nullable: true }
+        owner_id: { type: integer, minimum: 1, nullable: true }
+        last_message_id: { type: integer, minimum: 1, nullable: true }
+        preview: { type: string, maxLength: 120, nullable: true }
+        last_message_recalled: { type: boolean }
+        sent_at: { type: string, format: date-time, nullable: true }
+        unread: { type: integer, minimum: 0 }
+    Id:
+      type: integer
+      minimum: 1
+      description: Unsigned 64-bit identifier
+    User:
+      type: object
+      required: [id, username, display_name]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        username: { type: string }
+        display_name: { type: string }
+    Session:
+      type: object
+      required: [access_token, token_type, expires_in]
+      properties:
+        access_token: { type: string, pattern: '^[a-f0-9]{64}$' }
+        token_type: { type: string, enum: [Bearer] }
+        expires_in: { type: integer, description: Session lifetime in seconds }
+    Error:
+      type: object
+      required: [code, error]
+      properties:
+        code: { type: string }
+        error: { type: string }
+  requestBodies:
+    GroupName:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [name]
+            additionalProperties: false
+            properties:
+              name: { type: string, minLength: 1, maxLength: 80 }
+    UserTarget:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            oneOf:
+              - required: [username]
+              - required: [user_id]
+            properties:
+              username: { type: string }
+              user_id: { $ref: '#/components/schemas/Id' }
+    NewMessage:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [text]
+            additionalProperties: false
+            properties:
+              text: { type: string, minLength: 1, maxLength: 2000, description: Measured after trimming. }
+              reply_to_id:
+                allOf:
+                  - $ref: '#/components/schemas/Id'
+                description: ID of a message in the same conversation.
+              client_message_id:
+                type: string
+                pattern: '^[A-Fa-f0-9]{32}$'
+                description: Reuse this ID when retrying the same message. Unique per sender.
+    Registration:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [username, password]
+            properties:
+              username: { type: string, minLength: 3, maxLength: 32 }
+              password: { type: string, format: password, minLength: 8, maxLength: 25, writeOnly: true }
+              display_name: { type: string, maxLength: 40 }
+    Credentials:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [username, password]
+            properties:
+              username: { type: string, description: '3–32 ASCII letters, digits, underscores or hyphens after trimming.' }
+              password: { type: string, format: password, writeOnly: true }
+  responses:
+    UpdatedGroup:
+      description: Updated group
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ChatGroup' }
+    ReplayedMessage:
+      description: Original message returned for the same retry ID and payload.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ChatMessage' }
+    ChatMessage:
+      description: Saved message
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ChatMessage' }
+    MessagePage:
+      description: Up to 50 messages in ascending ID order
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [messages, has_more]
+            properties:
+              messages:
+                type: array
+                items: { $ref: '#/components/schemas/ChatMessage' }
+              has_more: { type: boolean }
+    Health:
+      description: Check succeeded
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [status]
+            properties:
+              status: { type: string, enum: [ok] }
+    User:
+      description: User profile
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/User' }
+    Error:
+      description: Request failed
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Unauthorized:
+      description: Invalid credentials or session
+      headers:
+        WWW-Authenticate:
+          schema: { type: string, enum: [Bearer] }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    RateLimited:
+      description: Too many authentication requests
+      headers:
+        Retry-After:
+          schema: { type: integer, enum: [60] }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }

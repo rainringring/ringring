@@ -1,0 +1,11 @@
+/target
+/dist/
+.env*
+!/.env.example
+!/.env.compose.example
+*.sql
+!/migrations/**/*.sql
+*.sql.gz
+*.sql.zip
+*.sql.zst
+/backups/

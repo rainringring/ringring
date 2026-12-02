@@ -1,0 +1,10 @@
+/target
+/dist
+/.git
+/.env*
+*.sql
+!migrations/*.sql
+*.sql.gz
+*.sql.zip
+*.sql.zst
+/backups

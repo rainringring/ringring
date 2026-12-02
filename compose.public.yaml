@@ -1,0 +1,43 @@
+services:
+  app:
+    environment:
+      APP_TRUSTED_PROXY_IP: ${CHAT_PROXY_IP:-172.29.81.2}
+    networks:
+      default: {}
+      proxy:
+        ipv4_address: ${CHAT_APP_PROXY_IP:-172.29.81.3}
+  caddy:
+    image: docker.io/library/caddy:2-alpine
+    command:
+      - caddy
+      - reverse-proxy
+      - --from
+      - https://${CHAT_DOMAIN:?Set CHAT_DOMAIN in .env.compose}
+      - --to
+      - app:3000
+      - --header-up
+      - 'X-Rust-Chat-Client-IP: {http.request.remote.host}'
+    ports:
+      - '${CHAT_HTTP_BIND:-80}:80'
+      - '${CHAT_HTTPS_BIND:-443}:443'
+    volumes:
+      - caddy-data:/data
+      - caddy-config:/config
+    networks:
+      proxy:
+        ipv4_address: ${CHAT_PROXY_IP:-172.29.81.2}
+    depends_on:
+      app:
+        condition: service_healthy
+    restart: unless-stopped
+
+networks:
+  default: {}
+  proxy:
+    ipam:
+      config:
+        - subnet: ${CHAT_PROXY_SUBNET:-172.29.81.0/28}
+
+volumes:
+  caddy-data:
+  caddy-config:

@@ -1,0 +1,38 @@
+services:
+  db:
+    image: docker.io/library/mysql:8.4
+    environment:
+      MYSQL_DATABASE: rust_web
+      MYSQL_USER: rust_web
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env.compose}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env.compose}
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", 'MYSQL_PWD="$$MYSQL_PASSWORD" mysql --protocol=tcp -h 127.0.0.1 -u "$$MYSQL_USER" "$$MYSQL_DATABASE" -e "SELECT 1"']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+    restart: unless-stopped
+  app:
+    build: .
+    environment:
+      APP_ADDR: 0.0.0.0:3000
+      DATABASE_URL: mysql://rust_web:${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env.compose}@db:3306/rust_web?ssl-mode=required
+      SESSION_TTL_HOURS: ${SESSION_TTL_HOURS:-24}
+      RUST_LOG: ${RUST_LOG:-ringring=info,tower_http=warn}
+    ports:
+      - "127.0.0.1:${APP_PORT:-3000}:3000"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "--max-time", "3", "http://127.0.0.1:3000/health"]
+      interval: 10s
+      timeout: 4s
+      retries: 5
+      start_period: 15s
+    restart: unless-stopped
+volumes:
+  mysql-data:

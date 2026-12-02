@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>ringring · 聊天</title>
+    <link rel="stylesheet" href="/assets/chat.css">
+    <script type="module" src="/assets/app.js"></script>
+</head>
+<body>
+    <header class="topbar">
+        <div class="topbar-inner">
+            <div class="brand"><span class="brand-icon" aria-hidden="true"></span>ringring</div>
+            <div class="account" id="account" hidden>
+                <span id="account-name"></span>
+                <button type="button" class="button secondary compact" id="share-server">分享</button>
+                <button type="button" class="button secondary compact" id="logout">退出登录</button>
+            </div>
+        </div>
+    </header>
+    <div class="friend-toast" id="friend-toast" role="status" aria-atomic="true"></div>
+    <main>
+        <section class="auth-card card" id="auth-view" aria-labelledby="auth-heading">
+            <h1 id="auth-heading">登录</h1>
+            <p class="hint active-server" id="active-server"></p>
+            <form id="auth-form" method="post">
+                <div class="field">
+                    <label for="username">用户名</label>
+                    <input id="username" name="username" required maxlength="32" autocomplete="username" autocapitalize="none" spellcheck="false">
+                </div>
+                <div class="field" id="display-name-field" hidden>
+                    <label for="display-name">昵称（可选）</label>
+                    <input id="display-name" name="display_name" maxlength="80" autocomplete="nickname">
+                </div>
+                <div class="field">
+                    <label for="password">密码</label>
+                    <input id="password" name="password" type="password" required maxlength="512" autocomplete="current-password" aria-describedby="password-hint">
+                    <p id="password-hint" class="hint" hidden>使用 8–25 个字符。</p>
+                </div>
+                <p id="auth-notice" class="notice" role="status"></p>
+                <button id="auth-submit" type="submit" class="button primary wide">登录</button>
+            </form>
+            <div class="auth-switch">
+                <span id="switch-label">还没有账号？</span>
+                <button class="text-button" type="button" id="switch-auth">注册</button>
+            </div>
+            <details class="server-picker">
+                <summary>通过域名连接</summary>
+                <form id="connect-server-form" method="post">
+                    <label for="connect-server-address">服务器域名或地址</label>
+                    <div class="direct-controls">
+                        <input id="connect-server-address" required maxlength="512" placeholder="chat.example.com" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false">
+                        <button type="submit" class="button secondary compact">连接</button>
+                    </div>
+                    <p id="connect-server-status" class="notice" role="status"></p>
+                </form>
+            </details>
+        </section>
+        <section class="chat workspace" id="chat-view" aria-label="聊天工作区" data-view="sidebar" hidden>
+            <aside class="chat-sidebar" aria-label="聊天导航">
+                <nav class="workspace-nav" aria-label="工作区">
+                    <button class="text-button" type="button" data-section="chats" aria-controls="chats-panel" aria-pressed="true">会话</button>
+                    <button class="text-button" type="button" data-section="people" aria-controls="people-panel" aria-pressed="false">通讯录<span id="friend-count" class="nav-count" hidden></span></button>
+                    <button class="text-button" type="button" data-section="search" aria-controls="search-panel" aria-pressed="false">搜索</button>
+                </nav>
+                <div class="sidebar-content">
+                    <p id="social-notice" class="notice" role="status"></p>
+                    <section id="chats-panel" aria-label="会话">
+                        <div class="chat-filters" role="group" aria-label="筛选会话">
+                            <button class="text-button" type="button" data-filter="all" aria-pressed="true">全部</button>
+                            <button class="text-button" type="button" data-filter="direct" aria-pressed="false">私聊</button>
+                            <button class="text-button" type="button" data-filter="group" aria-pressed="false">群聊</button>
+                        </div>
+                        <button class="button room-button" id="public-room" type="button" aria-pressed="true"></button>
+                        <div id="conversation-list">
+                            <section class="conversation-panel" id="direct-section" aria-labelledby="direct-heading">
+                                <h2 id="direct-heading">私聊</h2>
+                                <ul id="direct-list" class="conversation-list"></ul>
+                                <p class="hint" id="direct-empty">暂无私聊。</p>
+                            </section>
+                            <section class="conversation-panel" id="group-section" aria-labelledby="group-heading">
+                                <div class="section-heading">
+                                    <h2 id="group-heading">群聊</h2>
+                                    <button class="text-button" id="show-group-form" type="button" aria-controls="group-form" aria-expanded="false">新建</button>
+                                </div>
+                                <form id="group-form" method="post" class="social-form direct-controls" hidden>
+                                    <label class="visually-hidden" for="group-name">群名</label>
+                                    <input id="group-name" name="name" placeholder="群名" required maxlength="160">
+                                    <button class="button secondary compact" type="submit">创建</button>
+                                </form>
+                                <ul id="group-list" class="conversation-list"></ul>
+                                <p class="hint" id="group-empty">暂无群聊。</p>
+                            </section>
+                        </div>
+                    </section>
+                    <section id="people-panel" aria-label="通讯录" hidden>
+                        <div class="section-heading">
+                            <h2>好友申请</h2>
+                            <button class="text-button" id="find-friends" type="button">找好友</button>
+                        </div>
+                        <ul id="request-list" class="conversation-list" aria-label="好友申请"></ul>
+                        <p class="hint" id="requests-empty">暂无好友申请。</p>
+                        <section class="conversation-panel" aria-label="好友">
+                            <h2>好友</h2>
+                            <ul id="friend-list" class="conversation-list"></ul>
+                            <p class="hint" id="friends-empty">还没有好友。</p>
+                        </section>
+                    </section>
+                    <section id="search-panel" aria-label="搜索" hidden>
+                        <form id="chat-search-form" method="post" class="social-form direct-controls" role="search">
+                            <label class="visually-hidden" for="chat-search">搜索用户或群聊</label>
+                            <input type="search" id="chat-search" name="q" placeholder="昵称、用户名、群名或 ID" maxlength="160" autocomplete="off" spellcheck="false">
+                            <button class="button secondary compact" type="submit">搜索</button>
+                        </form>
+                        <p id="invite-hint" class="hint" hidden></p>
+                        <p class="hint" id="search-status" role="status"></p>
+                        <div id="search-results" class="search-results"></div>
+                    </section>
+                </div>
+            </aside>
+            <section class="card chat-thread" aria-labelledby="chat-heading">
+                <header class="chat-thread-header">
+                    <button id="back-to-sidebar" class="text-button mobile-back" type="button">返回列表</button>
+                    <div class="thread-title">
+                        <h1 id="chat-heading" tabindex="-1">公共聊天室</h1>
+                        <p id="chat-identity" class="hint" hidden></p>
+                    </div>
+                    <button id="show-message-search" class="button secondary compact" type="button" aria-controls="message-search" aria-expanded="false">搜消息</button>
+                    <button id="show-members" class="button secondary compact" type="button" aria-controls="group-details" aria-expanded="false" hidden>群成员</button>
+                </header>
+                <section id="message-search" class="message-search" aria-label="搜索当前会话的消息" hidden>
+                    <form id="message-search-form" class="direct-controls">
+                        <label class="visually-hidden" for="message-query">消息关键词</label>
+                        <input id="message-query" name="q" type="search" maxlength="160" placeholder="搜索当前会话的消息" required>
+                        <button type="submit" class="button secondary compact">搜索</button>
+                    </form>
+                    <p id="message-search-status" class="hint" role="status"></p>
+                    <ul id="message-search-results" class="conversation-list"></ul>
+                    <button type="button" class="text-button" id="more-search-results" hidden>更多结果</button>
+                </section>
+                <button type="button" class="text-button return-latest" id="return-latest" hidden>返回最新消息</button>
+                <div class="chat-history" id="chat-history" tabindex="0" aria-label="消息历史">
+                    <button type="button" class="text-button older-messages" id="older-messages" hidden>加载更早消息</button>
+                    <p class="list-empty" id="messages-empty">正在加载消息…</p>
+                    <ol id="message-list" class="message-list" aria-label="消息列表"></ol>
+                    <ol id="outbox-list" class="message-list outbox-list" aria-label="待确认的消息" hidden></ol>
+                </div>
+                <form class="chat-compose" id="chat-compose" method="post">
+                    <p id="chat-notice" class="notice" role="status"></p>
+                    <div id="reply-draft" class="reply-draft" hidden>
+                        <p id="reply-draft-label"></p>
+                        <button type="button" id="clear-reply" class="text-button">取消引用</button>
+                    </div>
+                    <div class="chat-compose-controls">
+                        <label class="visually-hidden" for="message-text">消息</label>
+                        <textarea id="message-text" name="text" rows="2" maxlength="4000" placeholder="输入消息" required disabled></textarea>
+                        <button class="button primary" id="send-message" type="submit" disabled>发送</button>
+                    </div>
+                </form>
+            </section>
+            <aside class="group-details" id="group-details" aria-labelledby="members-heading" hidden>
+                <header class="details-header">
+                    <h2 id="members-heading" tabindex="-1">群成员</h2>
+                    <button id="close-members" class="text-button" type="button">关闭</button>
+                </header>
+                <div class="group-actions">
+                    <button id="invite-member" class="button secondary compact" type="button" hidden>邀请成员</button>
+                    <button id="show-rename-group" class="button secondary compact" type="button" aria-expanded="false" aria-controls="rename-group-form" hidden>修改群名</button>
+                    <button id="leave-group" class="text-button danger-action" type="button" hidden>退出群聊</button>
+                </div>
+                <form id="rename-group-form" class="direct-controls" hidden>
+                    <label for="rename-group-name" class="visually-hidden">新群名</label>
+                    <input id="rename-group-name" name="name" required maxlength="160" placeholder="新群名">
+                    <button type="submit" class="button primary compact">保存</button>
+                </form>
+                <p id="group-notice" class="notice" role="status"></p>
+                <p id="member-status" class="hint" role="status"></p>
+                <ul id="member-list" class="conversation-list"></ul>
+            </aside>
+        </section>
+        <noscript><p class="list-empty">请启用 JavaScript 以使用聊天。</p></noscript>
+    </main>
+    <dialog class="card share-dialog" id="share-server-dialog" aria-labelledby="share-server-heading">
+        <div class="section-heading">
+            <h2 id="share-server-heading">分享聊天链接</h2>
+            <form method="dialog"><button type="submit" class="text-button">关闭</button></form>
+        </div>
+        <form id="share-server-form" method="post">
+            <div class="field">
+                <label for="share-server-address">可访问的服务器域名或地址</label>
+                <input id="share-server-address" required maxlength="512" placeholder="chat.example.com" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false">
+                <p class="hint" id="share-address-hint" hidden>这是本机地址。邀请其他电脑上的朋友时，请填写这台服务的公网域名或对方能访问的地址。</p>
+            </div>
+            <p id="share-server-status" class="notice" role="status"></p>
+            <div class="field" id="share-result" hidden>
+                <label for="share-url">邀请链接</label>
+                <input id="share-url" readonly>
+            </div>
+            <button type="submit" class="button primary">复制邀请链接</button>
+        </form>
+    </dialog>
+</body>
+</html>
